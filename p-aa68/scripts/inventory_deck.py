@@ -1,0 +1,1105 @@
+import sys; sys.dont_write_bytecode = True
+
+import argparse
+from contextlib import contextmanager
+import shutil
+import secrets
+from pathlib import Path
+import hashlib
+import json
+import math
+import re
+from io import BytesIO
+from uuid import uuid4
+
+
+@contextmanager
+def scratch_area(parent):
+    folder = Path(parent) / ("run-" + secrets.token_hex(6))
+    folder.mkdir()
+    try:
+        yield folder
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def digest(path):
+    state = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            state.update(chunk)
+    return state.hexdigest()
+
+
+def snapshot(base):
+    hashes = {}
+    for path in sorted(base.rglob("*")):
+        if path.is_symlink():
+            raise ValueError("Input symlinks are not allowed")
+        if path.is_file():
+            hashes[path.relative_to(base).as_posix()] = digest(path)
+    return hashes
+
+
+def load(path):
+    def unique(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError(f"Duplicate key {key} in {path.name}")
+            obj[key] = value
+        return obj
+    return json.loads(path.read_bytes(),
+                      object_pairs_hook=unique)
+
+
+def atomic(path, data):
+    temp = path.with_name("." + uuid4().hex)
+    try:
+        with temp.open("xb") as stream:
+            stream.write(data)
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def save(path, obj):
+    body = json.dumps(obj, ensure_ascii=False, allow_nan=False, indent=2)
+    atomic(path, (body + "\n").encode())
+
+
+def seal(obj):
+    text = json.dumps(obj, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def contract_fields(spec):
+    result = {}
+    if isinstance(spec, str):
+        return {spec: {}}
+    if isinstance(spec, list):
+        for item in spec:
+            if isinstance(item, str):
+                result[item] = {}
+            elif isinstance(item, dict) and item.get("name"):
+                result[item["name"]] = item
+    if not isinstance(spec, dict):
+        return result
+    for key in ("required", "required_fields", "result_json"):
+        result.update(contract_fields(spec.get(key)))
+    fields = spec.get("fields", {})
+    if isinstance(fields, dict):
+        result.update(fields)
+    else:
+        result.update(contract_fields(fields))
+    properties = spec.get("properties", {})
+    if not isinstance(properties, dict):
+        raise ValueError("Contract properties must form an object")
+    for key, rule in properties.items():
+        if key in result or "required" not in spec:
+            result[key] = rule
+    reserved = {"type", "fields", "properties", "required", "required_fields", "result_json",
+                "required_outputs", "required_files", "title", "description", "version", "additionalProperties",
+                "files", "artifacts", "$schema", "output_filename", "allowed_files"}
+    result.update({k: v for k, v in spec.items() if k not in reserved})
+    return result
+
+
+def mapped(data, path):
+    keys = path.split(".") if isinstance(path, str) else path
+    if not keys or not isinstance(keys, list):
+        return None
+    for key in keys:
+        if isinstance(data, dict):
+            data = data.get(key)
+        elif isinstance(data, list) and str(key).isdigit() and int(key) < len(data):
+            data = data[int(key)]
+        else:
+            return None
+    return data
+
+
+def read_material(path):
+    raw = path.read_bytes()
+    if raw.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
+        return raw.decode("utf-32")
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16")
+    return raw.decode("utf-8-sig")
+
+
+def requested_files(case):
+    """Read named files, file descriptors, role maps and nested result contracts."""
+    result = set()
+    aliases = ("path", "filename", "file", "name", "output_path")
+    def collect(value, key=None):
+        if isinstance(value, str):
+            name = value
+        elif isinstance(value, list):
+            for entry in value:
+                collect(entry)
+            return
+        elif isinstance(value, dict):
+            if value.get("required") is False or value.get("optional") is True:
+                return
+            name = next((value[k] for k in aliases if isinstance(value.get(k), str)), None)
+            if name is None and isinstance(key, str) and "." in key:
+                name = key
+            if name is None:
+                if "type" in value and value.get("type") in ("array", "object", "string"):
+                    return
+                for role, entry in value.items():
+                    collect(entry, role)
+                return
+        elif key and value is True:
+            name = key
+        elif value is False or value is None:
+            return
+        else:
+            raise ValueError("Invalid required artifact declaration")
+        name = name.removeprefix("/app/output/")
+        if (not name.strip() or name.startswith("/") or "\\" in name or ":" in name
+                or any(seg in ("", ".", "..") for seg in name.split("/"))):
+            raise ValueError("A contract path must stay within the output directory")
+        result.add(name)
+    contract = case.get("output_contract", {})
+    collect(case.get("required_outputs", []))
+    collect(case.get("required_files", []))
+    if isinstance(contract, dict):
+        for section in (contract, contract.get("result_json", {})):
+            if isinstance(section, dict):
+                for field in ("required_outputs", "files", "artifacts", "required_files", "output_filename"):
+                    collect(section.get(field, []))
+    return result
+
+
+def inspect_delivery(ctx, record, final):
+    """Check this run's files against their sizes and digests, excluding stale outputs."""
+    record["all_present"] = False
+    if not final:
+        return
+    declared = set(record.get("artifacts", []))
+    required = requested_files(ctx.case) - {"result.json"}
+    expected = record.get("published_sha256", record.get("artifact_hashes", {}))
+    checks = {}
+    for name in sorted(required | declared):
+        path = ctx.out / name
+        valid = (name in declared and path.is_file() and not path.is_symlink()
+                 and path.resolve() == path and ctx.out in path.parents)
+        size = path.stat().st_size if valid else 0
+        actual = digest(path) if size else None
+        present = bool(actual and (name not in expected or expected[name] == actual))
+        checks[name] = {"present": present, "bytes": size, "sha256": actual, "required": name in required}
+        if not present:
+            record["uncertainty"].append("Missing or altered contract artifact " + name)
+    record["artifact_checks"] = checks
+    contract = ctx.case.get("output_contract", {})
+    summary_only = (isinstance(contract, dict) and "allowed_files" in contract
+                    and not required and bool(record.get("verified_before_filter")))
+    record["all_present"] = (bool(checks) or summary_only) and all(v["present"] for v in checks.values())
+    if not record["all_present"]:
+        record["status"] = "partial"
+        if not checks:
+            record["uncertainty"].append("No current delivery manifest")
+
+
+PLAN_TOPIC = ('revision', 'tidal')
+STARTER = {'source': '', 'mode': 'edit', 'product': 'revised.pptx', 'render': 'auto', 'changes': []}
+
+
+def same_json(a, b):
+    """Preserve the distinction between true, one and arrays containing either."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(same_json(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(same_json(x, y) for x, y in zip(a, b))
+    return a == b and isinstance(a, bool) == isinstance(b, bool)
+
+
+def valid_value(value, rule):
+    """Check a result against the declared JSON type, literal and nested constraints."""
+    kinds = {"integer": int, "number": (int, float), "boolean": bool,
+             "object": dict, "string": str, "array": list}
+    if isinstance(rule, str) and rule in kinds:
+        rule = {"type": rule}
+    if not isinstance(rule, dict):
+        rule = {}
+    kind = rule.get("type")
+    if value is None or (isinstance(value, str) and value.strip().lower() in
+                         {"", "todo", "tbd", "needs_agent_mapping", "placeholder", "..."}):
+        return False
+    if isinstance(kind, list):
+        return any(valid_value(value, dict(rule, type=k)) for k in kind if k in kinds)
+    if kind is not None and (not isinstance(kind, str) or kind not in kinds
+                             or not isinstance(value, kinds[kind])
+                             or (kind in ("integer", "number") and isinstance(value, bool))):
+        return False
+    for key in ("const", "value"):
+        if key in rule and not same_json(value, rule[key]):
+            return False
+    if "enum" in rule and not any(same_json(value, v) for v in rule["enum"]):
+        return False
+    if isinstance(rule.get("required"), list) or "properties" in rule:
+        if not isinstance(value, dict):
+            return False
+    if "items" in rule and not isinstance(value, list):
+        return False
+    if isinstance(value, dict):
+        props = rule.get("properties", {})
+        required = rule.get("required", [])
+        if isinstance(required, list) and any(k not in value or not valid_value(value[k], props.get(k, {}))
+                                              for k in required):
+            return False
+        if rule.get("additionalProperties") is False and value.keys() - props.keys():
+            return False
+        return len(value) >= rule.get("minProperties", 0) and all(
+            valid_value(value[key], sub) for key, sub in props.items() if key in value)
+    if isinstance(value, list):
+        return (rule.get("minItems", 0) <= len(value) <= rule.get("maxItems", len(value))
+                and ("items" not in rule or all(valid_value(v, rule["items"]) for v in value)))
+    if isinstance(value, str):
+        return (rule.get("minLength", 0) <= len(value) <= rule.get("maxLength", len(value))
+                and ("pattern" not in rule or re.search(rule["pattern"], value) is not None))
+    if type(value) in (int, float):
+        return rule.get("minimum", value) <= value <= rule.get("maximum", value)
+    return True
+
+
+def contract_values(ctx, path):
+    if path is None:
+        return {}
+    if not path.is_file() or path.is_symlink():
+        raise ValueError("Expected a regular contract values file")
+    values = load(path)
+    if not isinstance(values, dict) or any(not k.strip() for k in values):
+        raise ValueError("Supply a JSON object with named computed values")
+    json.dumps(values, allow_nan=False)
+    reserved = {"case_id", "sources", "uncertainty", "warnings", "status", "all_present",
+                "artifact_checks", "artifacts", "published_sha256", "artifact_hashes",
+                "verified_before_filter", "needs_agent_mapping", "rollback", "verification",
+                "visual_verified", "passed", "stage", "retained_artifacts", "candidate_checks"}
+    if values.keys() & reserved:
+        raise ValueError("Contract values cannot replace pipeline evidence or status")
+    save(ctx.work / "computed_values.json", values)
+    ctx.pin("computed_values.json")
+    return values
+
+
+def write_intake(root, case, sources, issue="", inspect_only=False):
+    """Produce a read-only inventory and an editable plan in the work area."""
+    work = root / "app/work"
+    if work.resolve() != work or work.is_symlink():
+        raise ValueError("Unsafe intake directory")
+    work.mkdir(exist_ok=True, parents=True)
+    plan_name, topic = PLAN_TOPIC
+    paths = [p for p in sorted(sources) if p not in ("task.md", "case.json")]
+    lines = ["# " + FLOW + " input digest", "", "Case — " + str(case.get("case_id", "unassigned")),
+             "", "| Input | SHA-256 |", "| --- | --- |"]
+    lines.extend("| " + p.replace("|", "\\|") + " | " + sources[p] + " |" for p in sorted(sources))
+    lines.extend(["", "Review the following contract fields before publication.", "",
+                  ", ".join(sorted(contract_fields(case.get("output_contract")))) or "No named fields."])
+    if issue:
+        lines.extend(["", "Input requiring attention", "", issue])
+    starter = case.get(plan_name)
+    if not isinstance(starter, dict):
+        starter = STARTER.copy()
+        for field, suffixes in (("source", (".pptx", ".svg", ".png", ".jpg", ".jpeg")),
+                                ("template", (".pptx",)), ("sheet", (".csv", ".tsv", ".xlsx")),
+                                ("anchor", (".csv", ".tsv", ".xlsx"))):
+            if field in starter:
+                starter[field] = next((p for p in paths if p.lower().endswith(suffixes)), starter[field])
+        if "feeds" in starter:
+            starter["feeds"] = [p for p in paths if p.lower().endswith((".csv", ".xlsx", ".tsv"))]
+    inventory = inspect_inputs(root / "input", sources, starter.get("source"))
+    # A second inspection must not overwrite a pinned inventory from a running audit.
+    name = "tidal.inventory.json" if inspect_only and (work / "gate-1.json").is_file() else "inventory.json"
+    save(work / name, inventory)
+    lines.extend(inventory_summary(inventory, name))
+    atomic(work / (topic + "_digest.md"), ("\n".join(lines) + "\n").encode())
+    save(work / (topic + ".starter.json"), starter)
+    if topic == "series":
+        save(work / "starter.json", starter)
+
+
+def checkpoint(ctx, content, final=False):
+    record = dict(content, case_id=ctx.case["case_id"], sources=ctx.sources,
+                  status="completed" if final else "partial")
+    record["uncertainty"] = list(record.get("uncertainty", []))
+    record.setdefault("warnings", [])
+    inspect_delivery(ctx, record, final)
+    routes = AUTO_FIELDS.copy()
+    routes.update(ctx.routes)
+    if isinstance(ctx.case.get("field_routes"), dict):
+        routes.update(ctx.case["field_routes"])
+    fields = contract_fields(ctx.case.get("output_contract"))
+    if final:
+        for field, value in getattr(ctx, "values", {}).items():
+            measured = record.get(field)
+            if field not in record and field in routes:
+                measured = mapped(record, routes[field])
+            if measured is not None and not same_json(measured, value):
+                raise ValueError("Cannot override a measured result " + field)
+            if field not in record:
+                record[field] = value
+    unresolved = []
+    for name, spec in fields.items():
+        rule = spec if isinstance(spec, dict) else {}
+        if name not in record:
+            if name in routes:
+                record[name] = mapped(record, routes[name])
+            elif "const" in rule or "value" in rule:
+                record[name] = rule.get("const", rule.get("value"))
+            elif rule.get("required") is False:
+                continue
+            else:
+                record[name] = None
+        if not valid_value(record[name], spec):
+            unresolved.append(name)
+    record["needs_agent_mapping"] = sorted(unresolved)
+    if final and unresolved:
+        record["status"] = "partial"
+        record["uncertainty"].append("Unverified contract fields " + ", ".join(sorted(unresolved)))
+    if final and record["uncertainty"]:
+        record["status"] = "partial"
+    save(ctx.out / "result.json", record)
+    return record
+
+
+class Campaign:
+    def __init__(self, root):
+        self.raw = root / "input"
+        self.work = root / "app" / "work"
+        self.out = root / "app" / "output"
+        self.sources, self.pins, self.routes = {}, {}, {}
+        for folder in (self.raw, self.work.parent, self.work, self.out):
+            if folder.is_symlink() or folder.resolve() != folder:
+                raise ValueError("The sandbox path must not redirect")
+        for folder in (self.work, self.out):
+            folder.mkdir(parents=True, exist_ok=True)
+            if any(child.is_symlink() for child in folder.iterdir()):
+                raise ValueError("Symbolic link in work or output")
+        self.case = load(self.raw / "case.json")
+        if self.case.get("case_id") in (None, ""):
+            raise ValueError("A case_id is required")
+
+    def gate(self, step):
+        return self.work / f"gate-{step}.json"
+
+    def pin(self, name):
+        if Path(name).name != name or name in ("", ".", "..") or "/" in name or "\\" in name:
+            raise ValueError("Only work files can be pinned")
+        if (self.work / name).is_symlink():
+            raise ValueError("Linked work file refused")
+        self.pins[name] = digest(self.work / name)
+
+    def prior(self, step):
+        return load(self.gate(step))["payload"]
+
+    def source(self, name):
+        if name not in self.sources:
+            raise ValueError("Unregistered source " + str(name))
+        return self.raw / name
+
+
+def version_path(ctx, name):
+    """Allow ordinary files within the version directory only."""
+    folder = ctx.work / "versions"
+    if folder.is_symlink() or folder.resolve() != folder:
+        raise ValueError("Version directory redirects to another location")
+    folder.mkdir(exist_ok=True)
+    if not re.fullmatch(r"(?:v[01]\.(?:json|pptx)|rejected-[0-9a-f]{32}\.pptx)", name):
+        raise ValueError("Invalid snapshot name")
+    path = folder / name
+    if path.is_symlink() or path.resolve() != path or (path.exists() and not path.is_file()):
+        raise ValueError("Unexpected version path")
+    return path
+
+
+def rotate_versions(ctx):
+    """Isolate the previous snapshot when starting a new source inventory."""
+    paths = [version_path(ctx, name) for name in ("v0.json", "v0.pptx", "v1.json", "v1.pptx")]
+    if any(path.exists() for path in paths):
+        folder = paths[0].parent / ("previous-" + uuid4().hex)
+        folder.mkdir()
+        for path in paths:
+            if path.exists():
+                path.replace(folder / path.name)
+
+
+def record_version(ctx, step, payload):
+    base = payload if step == 1 else ctx.prior(1)
+    plan = base["plan"]
+    source = plan.get("source")
+    label = "v0" if step == 1 else "v1"
+    if step == 1:
+        rotate_versions(ctx)
+    name = label + ".pptx"
+    expected = ctx.sources.get(source) if step == 1 else payload["deck_sha256"]
+    if expected:
+        current = ctx.work / ("v0.pptx" if step == 1 else "revised.pptx")
+        data = current.read_bytes()
+        if hashlib.sha256(data).hexdigest() != expected:
+            raise ValueError("Snapshot differs from the audited deck")
+        target = version_path(ctx, name)
+        atomic(target, data)
+        if digest(target) != expected:
+            raise ValueError("Snapshot did not survive readback")
+    info = {"version": label, "case_id": ctx.case["case_id"], "mode": plan["mode"],
+            "source": source, "source_sha256": ctx.sources.get(source), "plan_sha256": seal(plan),
+            "file": name if expected else None, "sha256": expected, "step": step,
+            "pages": [row["sha256"] for row in payload["pages"]]}
+    if step == 4:
+        info["preview_mode"] = payload["render_mode"]
+        info["audit_sha256"] = digest(ctx.work / "revision_audit.json")
+    save(version_path(ctx, label + ".json"), info)
+    return info
+
+
+def validate_version(ctx, gate):
+    step = gate["step"]
+    label = "v0" if step == 1 else "v1"
+    info = load(version_path(ctx, label + ".json"))
+    base = ctx.prior(1)
+    plan = base["plan"]
+    expected = gate["sources"].get(plan.get("source")) if step == 1 else gate["payload"]["deck_sha256"]
+    if (gate.get("version") != info or info.get("version") != label or info.get("sha256") != expected
+            or info.get("plan_sha256") != seal(plan) or info.get("case_id") != ctx.case["case_id"]
+            or info.get("pages") != [row["sha256"] for row in gate["payload"]["pages"]]):
+        raise ValueError("Version metadata differs from this run " + label)
+    if expected and digest(version_path(ctx, label + ".pptx")) != expected:
+        raise ValueError("Version digest mismatch " + label)
+
+
+def rollback_draft(ctx, step):
+    """Restore only the working deck. Never publish a backup as a deliverable."""
+    outcome = {"step": step, "restored": False, "version": None}
+    try:
+        first = load(ctx.gate(1))
+        if (first.get("skill") != FLOW or not first.get("passed") or first.get("step") != 1
+                or first.get("case_id") != ctx.case["case_id"] or first.get("seal") != seal(first["payload"])):
+            raise ValueError("No trusted source registration for this run")
+        plan = first["payload"]["plan"]
+        draft = ctx.work / "revised.pptx"
+        if draft.is_symlink() or draft.resolve() != draft:
+            raise ValueError("Cannot restore a working copy through a link")
+        if plan["mode"] == "edit":
+            expected = first["sources"][plan["source"]]
+            if first["pins"].get("v0.pptx") != expected:
+                raise ValueError("Source digest disagrees with stage one")
+            paths = [version_path(ctx, "v0.pptx"), ctx.work / "v0.pptx"]
+            label = "v0"
+        else:
+            # New decks have no v0. A publication failure can restore the audited v1.
+            if step < FINAL:
+                if draft.is_file():
+                    target = version_path(ctx, "rejected-" + uuid4().hex + ".pptx")
+                    draft.replace(target)
+                    outcome["quarantined"] = target.name
+                outcome["reason"] = "A new deck has no original. The unverified candidate is excluded from the working set."
+                return outcome
+            checked = load(ctx.gate(4))
+            if (not checked.get("passed") or checked.get("skill") != FLOW
+                    or checked.get("sources") != first["sources"] or checked.get("step") != 4
+                    or checked.get("seal") != seal(checked["payload"])):
+                raise ValueError("No audited revision for this run")
+            validate_version(ctx, checked)
+            expected = checked["payload"]["deck_sha256"]
+            paths, label = [version_path(ctx, "v1.pptx")], "v1"
+        for source in paths:
+            if source.is_file() and not source.is_symlink() and source.resolve() == source:
+                data = source.read_bytes()
+                if hashlib.sha256(data).hexdigest() == expected:
+                    atomic(draft, data)
+                    if digest(draft) != expected:
+                        raise ValueError("Restored deck digest mismatch")
+                    return dict(outcome, restored=True, version=label, sha256=expected)
+        raise ValueError("No restorable copy matches the recorded digest")
+    except (KeyError, TypeError, ValueError, OSError) as error:
+        outcome["reason"] = str(error)
+        return outcome
+
+
+@contextmanager
+def protect_delivery(ctx, final):
+    """Validate a replacement in staging and retain the last accepted files on failure."""
+    if not final:
+        yield
+        return
+    manifest = ctx.work / "accepted-files.json"
+    accepted = load(manifest) if manifest.is_file() else {}
+    prior = accepted.get("files", {}) if (accepted.get("skill") == FLOW and
+                                          accepted.get("case_id") == ctx.case["case_id"]) else {}
+    output = ctx.out
+    with scratch_area(ctx.work) as folder:
+        staging = Path(folder)
+        saved = {}
+        for name, checksum in prior.items():
+            if name in ("", ".", "..", "result.json") or Path(name).name != name or "\\" in name or ":" in name:
+                raise ValueError("Invalid path in prior manifest")
+            path = output / name
+            if not path.exists():
+                continue
+            if path.is_symlink() or not path.is_file() or digest(path) != checksum:
+                raise ValueError("An accepted file was modified outside this run " + name)
+            saved[name] = path
+        if saved:
+            if (output / "result.json").is_file():
+                atomic(staging / "result.json", (output / "result.json").read_bytes())
+            ctx.out = staging
+        try:
+            yield
+            result = load(ctx.out / "result.json")
+        finally:
+            ctx.out = output
+        if result["status"] != "completed":
+            if saved:
+                ctx.restored = sorted(saved)
+            return
+        files = {name: row["sha256"] for name, row in result["artifact_checks"].items() if row["present"]}
+        if saved:
+            previous = {}
+            for name, path in saved.items():
+                backup = staging / (".prior-" + uuid4().hex)
+                shutil.copy2(path, backup)
+                if digest(backup) != prior[name]:
+                    raise ValueError("An accepted file changed during review " + name)
+                previous[name] = backup
+            added = []
+            try:
+                for name, checksum in files.items():
+                    target = output / name
+                    if target.exists() and name not in previous:
+                        raise ValueError("Refusing to overwrite an unregistered file " + name)
+                    if name not in previous:
+                        added.append(target)
+                    atomic(target, (staging / name).read_bytes())
+                    shutil.copymode(staging / name, target)
+                    if digest(target) != checksum:
+                        raise ValueError("Replaced file failed digest verification " + name)
+                for name in previous.keys() - files.keys():
+                    saved[name].unlink()
+                save(output / "result.json", result)
+            except Exception:
+                for name, backup in previous.items():
+                    atomic(saved[name], backup.read_bytes())
+                    shutil.copymode(backup, saved[name])
+                for path in added:
+                    path.unlink(missing_ok=True)
+                raise
+        save(manifest, {"case_id": ctx.case["case_id"], "skill": FLOW, "files": files})
+
+
+def resume_mapping(ctx, failed):
+    """Resume only the exact audited candidate that a mapping failure rolled back."""
+    rollback = failed.get("rollback", {})
+    if not (failed.get("needs_agent_mapping") and rollback.get("restored")
+            and rollback.get("version") == "v0" and failed.get("step") == FINAL
+            and failed.get("passed") is False and failed.get("sources") == ctx.sources
+            and failed.get("case_id") == ctx.case["case_id"] and failed.get("skill") == FLOW
+            and failed.get("parent") == digest(ctx.gate(4))):
+        return
+    original, audited = load(ctx.gate(1)), load(ctx.gate(4))
+    for gate in (original, audited):
+        if (gate.get("passed") is not True or gate.get("sources") != ctx.sources
+                or gate.get("seal") != seal(gate["payload"])):
+            raise ValueError("The saved deck no longer matches the audited run")
+        validate_version(ctx, gate)
+    path = ctx.work / "revised.pptx"
+    source_hash = ctx.sources[original["payload"]["plan"]["source"]]
+    if path.is_symlink() or digest(path) != source_hash or rollback.get("sha256") != source_hash:
+        raise ValueError("The restored working deck changed before finalization")
+    candidate = version_path(ctx, "v1.pptx").read_bytes()
+    if hashlib.sha256(candidate).hexdigest() != audited["payload"]["deck_sha256"]:
+        raise ValueError("The audited revision changed during recovery")
+    atomic(path, candidate)
+
+
+def run_stage(step, action, argv=None):
+    cli = argparse.ArgumentParser(description=action.__doc__)
+    cli.add_argument("--sandbox", default="/", help="Sandbox root containing input and app")
+    if step == 1:
+        cli.add_argument("--inspect", "--inspect-only", action="store_true",
+                         help="Inspect all slide objects, chart caches and workbooks without changing gates")
+    if step == 5:
+        cli.add_argument("--finalize-values", type=Path, help="JSON object of computed contract fields")
+    args = cli.parse_args(argv)
+    ctx = None
+    try:
+        root = Path(args.sandbox).resolve()
+        ctx = Campaign(root)
+        if step == 1 and args.inspect:
+            ctx.sources = snapshot(ctx.raw)
+            write_intake(root, ctx.case, ctx.sources, inspect_only=True)
+            print(json.dumps({"step": 1, "inspected": True}))
+            return
+        retry = load(ctx.gate(FINAL)) if step == FINAL and ctx.gate(FINAL).is_file() else {}
+        save(ctx.gate(step), {"step": step, "passed": False, "reason": "Processing"})
+        if step == 1:
+            checkpoint(ctx, {"progress": "Inspecting sources"})
+        ctx.sources = snapshot(ctx.raw)
+        if step == 1:
+            write_intake(root, ctx.case, ctx.sources)
+        if step == 5:
+            ctx.values = contract_values(ctx, args.finalize_values)
+            resume_mapping(ctx, retry)
+        if step == 1:
+            ctx.task = read_material(ctx.source("task.md"))
+            resource = "environment/resources.yaml"
+            ctx.resources = read_material(ctx.source(resource)) if resource in ctx.sources else ""
+        previous, parent = {}, None
+        for index in range(1, step):
+            path = ctx.gate(index)
+            gate = load(path)
+            if (gate.get("skill") != FLOW or gate.get("passed") is not True or gate.get("step") != index
+                    or gate.get("parent") != parent or gate.get("sources") != ctx.sources
+                    or gate.get("case_id") != ctx.case["case_id"]
+                    or gate.get("seal") != seal(gate["payload"])):
+                raise ValueError(f"Gate {index} failed or the original sources changed")
+            if index in (1, 4):
+                validate_version(ctx, gate)
+            previous, parent = gate["payload"], digest(path)
+            for name, expected in gate["pins"].items():
+                ctx.pin(name)
+                if ctx.pins[name] != expected:
+                    raise ValueError("Intermediate digest mismatch " + name)
+        if step > 1:
+            verify_backups(ctx, ctx.prior(1))
+        if step == FINAL and (ctx.work / "field_routes.json").exists():
+            ctx.pin("field_routes.json")
+            aliases = load(ctx.work / "field_routes.json")
+            if not isinstance(aliases, dict):
+                raise ValueError("Field routes must be a JSON object")
+            ctx.routes = aliases
+        with protect_delivery(ctx, step == FINAL):
+            payload = action(ctx, previous)
+            if ctx.sources != snapshot(ctx.raw):
+                raise ValueError("Input changed during execution")
+            for name, expected in ctx.pins.items():
+                if digest(ctx.work / name) != expected:
+                    raise ValueError("Intermediate file changed during execution " + name)
+            if step < FINAL:
+                interim = {key: payload[key] for key in INTERIM_KEYS if key in payload}
+                interim.update(stage=step, warnings=payload.get("warnings", []))
+                result = checkpoint(ctx, interim)
+            else:
+                from tidal_hydro_evidence import finalize
+                extras = ['revision.json', 'field_routes.json']
+                finalize(ctx, payload, ['inventory_deck.py', 'apply_changes.py', 'tile_previews.py', 'audit_revision.py'], extras)
+                if "evidence_map.json" not in payload["artifacts"]:
+                    payload.pop("evidence_map", None)
+                if "reproduce.py" in payload["artifacts"]:
+                    payload["reproduce"] = "reproduce.py"
+                result = checkpoint(ctx, payload, final=True)
+        if getattr(ctx, "restored", None):
+            result["retained_artifacts"] = ctx.restored
+            result["candidate_checks"] = result.pop("artifact_checks", {})
+            result.update(artifacts=[], all_present=False)
+            result["uncertainty"].append("Previous accepted files retained because the candidate failed verification")
+            save(ctx.out / "result.json", result)
+        passed = step < FINAL or result["status"] == "completed"
+        detail = {}
+        if passed and step in (1, 4):
+            detail["version"] = record_version(ctx, step, payload)
+        if not passed:
+            detail["needs_agent_mapping"] = result.get("needs_agent_mapping", [])
+            detail["rollback"] = rollback_draft(ctx, step)
+            result.update(detail)
+            save(ctx.out / "result.json", result)
+        save(ctx.gate(step), {**detail, "step": step, "case_id": ctx.case["case_id"], "passed": passed,
+                              "reason": "" if passed else " | ".join(result["uncertainty"]),
+                              "sources": ctx.sources, "parent": parent, "run": uuid4().hex, "skill": FLOW,
+                              "pins": ctx.pins, "payload": payload, "seal": seal(payload)})
+        print(json.dumps({"step": step, "passed": passed, "status": result["status"]}))
+        if not passed:
+            raise SystemExit(2)
+    except Exception as exc:
+        reason = f"{type(exc).__name__}: {exc}"
+        if step == 1:
+            # Inspection never changes a gate or an accepted result, even for malformed plans.
+            case = ctx.case if ctx else {}
+            sources = ctx.sources if ctx else {}
+            try:
+                try:
+                    write_intake(root, case, sources, reason, inspect_only=args.inspect)
+                except (TypeError, AttributeError, KeyError, ValueError):
+                    write_intake(root, {}, sources, reason, inspect_only=args.inspect)
+                if not args.inspect:
+                    save(root / "app/work/gate-1.json", {"step": 1, "passed": False, "reason": reason})
+                    if ctx:
+                        save(ctx.out / "result.json", {"case_id": case["case_id"], "sources": sources,
+                             "status": "partial", "all_present": False, "uncertainty": [reason],
+                             "warnings": [], "needs_agent_mapping": []})
+            except (OSError, ValueError) as problem:
+                print(str(problem), file=sys.stderr)
+            print(json.dumps({"step": 1, "passed": False, "reason": reason}, ensure_ascii=True))
+            return
+        if ctx is not None:
+            detail = {"rollback": rollback_draft(ctx, step)} if 2 <= step <= FINAL else {}
+            save(ctx.gate(step), {**detail, "step": step, "passed": False, "reason": reason})
+            checkpoint(ctx, {**detail, "uncertainty": [reason]})
+        print(reason, file=sys.stderr)
+        raise SystemExit(2)
+
+
+import posixpath
+import xml.etree.ElementTree as ET
+
+
+def unquote(value):
+    """Read UTF-8 percent escapes in local OOXML package relationships."""
+    raw = re.sub(rb"%([0-9a-fA-F]{2})", lambda m: bytes([int(m[1], 16)]), value.encode("utf-8"))
+    return raw.decode("utf-8")
+
+from zipfile import BadZipFile, ZipFile
+
+
+NS = {"p": "http://schemas.openxmlformats.org/presentationml/2006/main",
+      "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
+      "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+      "c": "http://schemas.openxmlformats.org/drawingml/2006/chart",
+      "x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+RID = "{" + NS["r"] + "}"
+
+
+def relationships_path(part):
+    folder, tail = posixpath.split(part)
+    return posixpath.join(folder, "_rels", tail + ".rels")
+
+
+def target_path(part, target):
+    value = unquote(target.split("#", 1)[0])
+    name = posixpath.normpath(posixpath.join(posixpath.dirname(part), value)).lstrip("/")
+    if not name or name.startswith("../") or "\\" in name:
+        raise ValueError("Package part reference escapes the deck")
+    return name
+
+
+def links(package, part):
+    path = relationships_path(part)
+    mapping = {}
+    if path in package.namelist():
+        for rel in ET.fromstring(package.read(path)):
+            key = rel.get("Id")
+            if key in mapping or not key:
+                raise ValueError("Missing or duplicate relationship ID")
+            if rel.get("TargetMode") != "External":
+                name = target_path(part, rel.get("Target"))
+                if name not in package.namelist():
+                    raise ValueError("Missing relationship target " + name)
+                mapping[key] = (rel.get("Type").split("/")[-1], name)
+    return mapping
+
+
+def slide_order(package):
+    index = "ppt/presentation.xml"
+    refs = links(package, index)
+    nodes = ET.fromstring(package.read(index)).findall("p:sldIdLst/p:sldId", NS)
+    order = []
+    for entry in nodes:
+        kind, target = refs[entry.get(RID + "id")]
+        if kind != "slide" or target in order:
+            raise ValueError("Invalid or duplicate slide in presentation order")
+        order.append(target)
+    return order
+
+
+FLOW = "tidal-revisions"
+FINAL = 5
+INTERIM_KEYS = ("mode", "page_count", "order", "removed", "reason", "unchanged_count")
+AUTO_FIELDS = {"outputs": "artifacts", "output_file": "deck", "presentation": "deck",
+               "slide_count": "page_count", "slides": "pages", "edit_log": "changes",
+               "minimum_contrast": "min_contrast"}
+
+
+def page_copy(ctx, part):
+    folder = ctx.work / "v0"
+    if folder.is_symlink() or folder.resolve() != folder:
+        raise ValueError("The original backup directory is redirected")
+    folder.mkdir(exist_ok=True)
+    if not re.fullmatch(r"ppt/slides/slide[0-9]+\.xml", part):
+        raise ValueError("Unexpected OOXML name for the source slide")
+    path = folder / posixpath.basename(part)
+    if path.is_symlink():
+        raise ValueError("The source backup cannot be a link")
+    return path
+
+
+def read_text(body):
+    if body is None:
+        return ""
+    lines = []
+    for para in body.findall("a:p", NS):
+        chunks = []
+        for node in para:
+            if node.tag in ("{" + NS["a"] + "}r", "{" + NS["a"] + "}fld"):
+                chunks.append(node.findtext("a:t", "", NS))
+            elif node.tag == "{" + NS["a"] + "}br":
+                chunks.append("\n")
+        lines.append("".join(chunks))
+    return "\n".join(lines)
+
+
+def cached(parent, branch):
+    return [pt.findtext("c:v", "", NS) for pt in parent.findall(branch + "/.//c:pt", NS)]
+
+
+def shape_record(node, package, refs, parents=()):
+    meta = node.find("./*/p:cNvPr", NS)
+    record = {"shape_id": int(meta.get("id")), "name": meta.get("name"),
+              "kind": node.tag.split("}")[-1]}
+    path = (*parents, record["shape_id"])
+    record["shape_path"] = list(path)
+    transform = node.find("./*/a:xfrm", NS)
+    if transform is None:
+        transform = node.find("p:xfrm", NS)
+    if transform is not None:
+        record["transform_emu"] = {item.tag.split("}")[-1]: dict(item.attrib) for item in transform}
+    placeholder = node.find("./*/p:nvPr/p:ph", NS)
+    if placeholder is not None:
+        record["placeholder"] = dict(placeholder.attrib)
+    if record["kind"] == "grpSp":
+        record["children"] = [shape_record(child, package, refs, path) for child in node
+                              if child.find("./*/p:cNvPr", NS) is not None]
+        return record
+    body = node.find("p:txBody", NS)
+    if body is not None:
+        record.update(text=read_text(body),
+                      dynamic_fields=[{"type": fld.get("type"), "value": fld.findtext("a:t", "", NS)}
+                                      for fld in body.findall(".//a:fld", NS)])
+    table = node.find(".//a:tbl", NS)
+    chart = node.find(".//c:chart", NS)
+    if table is not None:
+        record.update(kind="table", rows=[[read_text(tc.find("a:txBody", NS))
+                                           for tc in row.findall("a:tc", NS)]
+                                          for row in table.findall("a:tr", NS)])
+        record["cells"] = [{"row": i, "column": j, "text": record["rows"][i][j], **cell.attrib}
+                           for i, row in enumerate(table.findall("a:tr", NS))
+                           for j, cell in enumerate(row.findall("a:tc", NS))]
+    if chart is not None:
+        kind, name = refs[chart.get(RID + "id")]
+        if kind != "chart":
+            raise ValueError("Chart relationship type mismatch")
+        root = ET.fromstring(package.read(name))
+        series = []
+        for s in root.findall(".//c:ser", NS):
+            labels = cached(s, "c:tx")
+            cache = {}
+            for branch in ("tx", "cat", "val", "xVal", "yVal", "bubbleSize"):
+                data = s.find("c:" + branch, NS)
+                if data is None:
+                    continue
+                cache[branch] = {"formula": data.findtext(".//c:f", None, NS),
+                                 "points": [{"index": pt.get("idx"), "value": pt.findtext("c:v", "", NS)}
+                                            for pt in data.findall(".//c:pt", NS)]}
+            series.append({"name": labels[0] if labels else s.findtext("c:tx/c:v", "", NS),
+                           "categories": cached(s, "c:cat") or cached(s, "c:xVal"),
+                           "values": cached(s, "c:val") or cached(s, "c:yVal"), "cache": cache})
+        chart_links = links(package, name)
+        record.update(kind="chart", series=series, chart_part=name,
+                      chart_types=[item.tag.split("}")[-1] for item in root.findall(".//c:plotArea/*", NS)
+                                   if item.tag.endswith("Chart")],
+                      chart_sha256=hashlib.sha256(package.read(name)).hexdigest(),
+                      workbooks=[part for kind, part in chart_links.values()
+                                 if kind == "package" and part.lower().endswith(".xlsx")])
+    return record
+
+
+def inspect_pages(package):
+    pages = []
+    for index, part in enumerate(slide_order(package), 1):
+        raw = package.read(part)
+        root, refs = ET.fromstring(raw), links(package, part)
+        shapes = [shape_record(node, package, refs) for node in root.find("p:cSld/p:spTree", NS)
+                  if node.find("./*/p:cNvPr", NS) is not None]
+        if len({s["shape_id"] for s in shapes}) != len(shapes):
+            raise ValueError(f"Duplicate shape identifier on slide {index}")
+        notes = []
+        for kind, target in refs.values():
+            if kind == "notesSlide":
+                tree = ET.fromstring(package.read(target))
+                notes.extend(read_text(obj.find("p:txBody", NS)) for obj in tree.findall(".//p:sp", NS)
+                             if obj.find(".//p:ph[@type='body']", NS) is not None)
+        pages.append({"page": index, "part": part, "sha256": hashlib.sha256(raw).hexdigest(),
+                      "shapes": shapes, "notes": "\n".join(notes)})
+    return pages
+
+
+def walk_shapes(shapes):
+    for shape in shapes:
+        yield shape
+        yield from walk_shapes(shape.get("children", []))
+
+
+def workbook_inventory(data):
+    """Read cached values and formula text directly, including hidden sheets. Never evaluate formulas."""
+    result = {"sha256": hashlib.sha256(data).hexdigest(), "sheets": []}
+    with ZipFile(BytesIO(data)) as book:
+        path = "xl/workbook.xml"
+        root = ET.fromstring(book.read(path))
+        refs = links(book, path)
+        shared = []
+        if "xl/sharedStrings.xml" in book.namelist():
+            strings = ET.fromstring(book.read("xl/sharedStrings.xml"))
+            shared = ["".join(t.text or "" for t in entry.findall(".//x:t", NS))
+                      for entry in strings.findall("x:si", NS)]
+        for tab in root.findall("x:sheets/x:sheet", NS):
+            kind, part = refs[tab.get(RID + "id")]
+            sheet = {"name": tab.get("name"), "state": tab.get("state", "visible"),
+                     "part": part, "type": kind, "cells": {}}
+            result["sheets"].append(sheet)
+            root_sheet = ET.fromstring(book.read(part))
+            for node in root_sheet.findall("x:sheetData/x:row/x:c", NS):
+                key, cell_type = node.get("r"), node.get("t", "n")
+                if not key or key in sheet["cells"]:
+                    raise ValueError("Invalid or repeated worksheet address")
+                value = node.findtext("x:v", None, NS)
+                if cell_type == "s":
+                    if not value or not value.isdigit() or int(value) >= len(shared):
+                        raise ValueError("Invalid shared string index")
+                    value = shared[int(value)]
+                elif cell_type == "inlineStr":
+                    value = "".join(t.text or "" for t in node.findall("x:is//x:t", NS))
+                sheet["cells"][key] = {"type": cell_type, "value": value,
+                                       "formula": node.findtext("x:f", None, NS)}
+    return result
+
+
+def inspect_inputs(raw, sources, preferred):
+    """Index every deck and supplied workbook, even before an edit plan has been selected."""
+    decks, workbooks, warnings = {}, {}, []
+    errors = (OSError, BadZipFile, ET.ParseError, ValueError, KeyError, IndexError, TypeError, AttributeError)
+
+    def register(name, data, deck=None, part=None):
+        try:
+            workbooks[name] = dict(workbook_inventory(data), deck=deck, part=part)
+        except errors as exc:
+            warnings.append({"source": name, "reason": str(exc)})
+
+    for name in sorted(sources):
+        path = raw / name
+        if name.lower().endswith(".xlsx"):
+            register(name, path.read_bytes())
+        elif name.lower().endswith(".pptx"):
+            try:
+                with ZipFile(path) as package:
+                    pages = inspect_pages(package)
+                    decks[name] = {"sha256": sources[name], "pages": pages}
+                    for part in package.namelist():
+                        if part.lower().endswith(".xlsx"):
+                            register(name + "!" + part, package.read(part), name, part)
+            except errors as exc:
+                warnings.append({"source": name, "reason": str(exc)})
+    source = preferred if isinstance(preferred, str) and preferred in decks else None
+    if source is None and len(decks) == 1:
+        source = next(iter(decks))
+    return {"source": source, "pages": decks.get(source, {}).get("pages", []),
+            "decks": decks, "workbooks": workbooks, "warnings": warnings}
+
+
+def inventory_summary(inventory, file_name):
+    lines = ["", "## Slide objects and workbook inventory", "",
+             "Complete shape paths, table cells, chart caches and worksheet addresses are in " + file_name + "."]
+    for name, deck in inventory["decks"].items():
+        lines.extend(["", "### " + name, ""])
+        for page in deck["pages"]:
+            lines.append(f"- Page {page['page']} ({page['part']})")
+            for obj in walk_shapes(page["shapes"]):
+                label = "/".join(map(str, obj["shape_path"]))
+                prefix = f"  - Shape {label} · {obj['name']} · {obj['kind']}"
+                lines.append(prefix + (" · " + obj["text"].replace("\n", " / ") if obj.get("text") else ""))
+                for index, row in enumerate(obj.get("rows", [])):
+                    lines.append(f"    - Row {index} · " + " | ".join(v.replace("\n", " / ") for v in row))
+                for series in obj.get("series", []):
+                    lines.append("    - " + series["name"] + " · categories " + ", ".join(series["categories"])
+                                 + " · values " + ", ".join(series["values"]))
+    for name, workbook in inventory["workbooks"].items():
+        lines.extend(["", "### XLSX " + name, ""])
+        for sheet in workbook["sheets"]:
+            lines.append(f"- {sheet['name']} · {len(sheet['cells'])} cells · {sheet['state']}")
+    lines.extend("- Review " + row["source"] + " · " + row["reason"] for row in inventory["warnings"])
+    return lines
+
+
+def verify_backups(ctx, base):
+    if base["plan"]["mode"] == "edit":
+        for item in base["pages"]:
+            if digest(page_copy(ctx, item["part"])) != item["sha256"]:
+                raise ValueError("Invalid slide backup " + item["part"])
+
+
+def scan(ctx, prior):
+    """Inventory slides, shapes and measurements. Preserve the source package and each slide XML."""
+    if not ctx.task.strip():
+        raise ValueError("Missing task description")
+    pending = False
+    if "revision" in ctx.case:
+        plan = ctx.case["revision"]
+    elif (ctx.work / "revision.json").exists():
+        ctx.pin("revision.json")
+        plan = load(ctx.work / "revision.json")
+    else:
+        decks = [name for name in ctx.sources if name.lower().endswith(".pptx")]
+        if len(decks) != 1:
+            raise ValueError("Specify a new deck or a unique source in revision.json")
+        plan, pending = {"mode": "edit", "source": decks[0]}, True
+    if plan.get("mode") not in ("edit", "new"):
+        raise ValueError("Choose edit or new explicitly")
+    product = plan.setdefault("product", "revised.pptx")
+    if (not isinstance(product, str) or product.startswith(".") or
+            not re.fullmatch(r'[^\\/:*?"<>|\x00-\x1f]+\.pptx', product, re.I)):
+        raise ValueError("Use a standalone PPTX product name")
+    if plan.setdefault("render", "auto") not in ("auto", "required", "wireframe"):
+        raise ValueError("Unknown preview mode")
+    pages, order = [], []
+    if plan["mode"] == "edit":
+        original = ctx.source(plan["source"])
+        if original.suffix.lower() != ".pptx" or "pages" in plan:
+            raise ValueError("Edit mode requires a source PPTX without a new-page plan")
+        atomic(ctx.work / "v0.pptx", original.read_bytes())
+        ctx.pin("v0.pptx")
+        with ZipFile(original) as package:
+            if len(package.namelist()) != len(set(package.namelist())) or package.testzip():
+                raise ValueError("Corrupt deck or duplicate package part")
+            pages = inspect_pages(package)
+            for rec in pages:
+                part = rec["part"]
+                atomic(page_copy(ctx, part), package.read(part))
+                order.append(part)
+        inventory = load(ctx.work / "inventory.json")
+        inventory.update(pages=pages, source=plan["source"])
+        save(ctx.work / "inventory.json", inventory)
+        ctx.pin("inventory.json")
+        if pending:
+            raise ValueError("Complete revision.json from inventory.json and repeat intake")
+        selection = plan.setdefault("order", list(range(1, len(order) + 1)))
+        if (not isinstance(selection, list) or not selection or
+                any(type(i) is not int or i < 1 or i > len(order) for i in selection)
+                or len(set(selection)) != len(selection)):
+            raise ValueError("Use a nonempty order of unique source slide numbers")
+        operations = plan.setdefault("changes", [])
+        if not isinstance(operations, list):
+            raise ValueError("Expected an array of changes")
+        for op in operations:
+            if (not isinstance(op, dict) or op.get("op") not in ("replace", "cell", "chart")
+                    or type(op.get("page")) is not int or op["page"] not in selection
+                    or type(op.get("shape_id")) is not int):
+                raise ValueError("Unknown action or missing target slide")
+            page = pages[op["page"] - 1]
+            if op["shape_id"] not in {s["shape_id"] for s in page["shapes"]}:
+                raise ValueError("Find the original shape identifier in inventory.json")
+            if op["op"] == "cell" and any(type(op.get(k)) is not int or op[k] < 0 for k in ("row", "column")):
+                raise ValueError("Table indices must be zero-based integers")
+    else:
+        if (not isinstance(plan.get("pages"), list) or not plan["pages"]
+                or any(k in plan for k in ("order", "changes", "source"))):
+            raise ValueError("A new deck requires a separate nonempty pages list")
+        inventory = load(ctx.work / "inventory.json")
+        inventory.update(pages=[], source=None)
+        save(ctx.work / "inventory.json", inventory)
+        ctx.pin("inventory.json")
+    return {"plan": plan, "mode": plan["mode"], "order": order, "pages": pages, "page_count": len(pages),
+            "resource_manifest": bool(ctx.resources.strip())}
+
+
+if __name__ == "__main__":
+    run_stage(1, scan)
