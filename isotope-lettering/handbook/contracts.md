@@ -1,0 +1,29 @@
+# Delivery, evidence and recovery
+
+Intermediate stages write `partial` to `result.json`. Advance when the current gate has `passed: true`. A failed gate records the reason for recovery. Verified publication sets `status` to `completed`.
+
+## File roles
+
+A minimal native contract can use `{"figure":{"value":"reach.png"},"labels_check":{"value":"readback.json"}}`. Both names resolve inside the output directory. The ordinary default products are `figure.png`, `labels_check.json` and `result.json`. A source SVG can retain editability through an explicitly named SVG product. Each additional edition has its own product and evidence keys. Native file roles and explicit required file lists are checked against fresh, nonempty products. Role declarations can also appear under `fields` or `properties`, including those inside `result_json`. The absolute `/app/output/` prefix is normalized solely for delivery path fields. Scientific identifiers keep their exact text.
+
+In a restricted delivery, `allowed_files` filters the package. Check that it includes every mandatory file. Optional `report.md`, `details.csv`, `exclusions.json` and `reproduce.py` are available on explicit request. Replay bundles the scripts and the plans, candidates and observations that were actually used. It checks the original input hashes in a separate sandbox. Replay retains the explicit text-only flag and the used computed values. Running a replay with modified sensor readings is a new analysis and requires fresh intake. An unrequested replay script in the output directory must be separated from the current delivery.
+
+## Observations
+
+Provide observations as a list or under `checks` or `labels`. Each product and label ID pair occurs once. A single edition supplies its own product name when omitted. Identify the OCR or vision engine and the text it read. OCR requires the preview and strip digests. External VLM records may omit either digest. The verifier checks the pinned proof first and lists fields it supplied under `inferred_hashes`. For an unboxed label the preview also serves as its label view. Any explicit digest mismatch invalidates the observation. Keep the reading separate from the target. A reader can report a confidence score in the unit interval. Scores under 0.8 require renewed evidence. A correct observation between 0.8 and 0.9 carries an advisory.
+
+Comparison folds the two micro signs, Celsius forms and minus signs. It replaces full-width colons, parentheses and commas with ASCII and collapses whitespace. MAPs and MMPs remain different. It retains the observed string in the record. A subscript replaced by a baseline digit remains a mismatch. Deletion needs an explicit erasure record and an empty observation. A blank OCR output alone cannot certify that the old glyph disappeared.
+
+The receipt exposes both labels and checks in source order. Each record contains a verification flag. Every mismatched reading contributes a warning and reduces `verified_count`. With any mismatch, `all_verified` is false. Raster editions may publish with several discrepancies. Two or more SVG discrepancies block publication. A required literal true verification flag still needs full evidence. For several products, pixel_audit maps product names to measurements and a mixed language or scenario is identified per row.
+
+Gate 1 lists the declared editors (`image_edit`, `edit_image`, `imagegen`, `image_gen`) and readers (`vlm`, `ocr`, `vision`, `read_image`, `image_reader`). If both `resources.yaml` and external observations are absent, the pipeline tries Tesseract on each proof overview if it is available on PATH. Extracted transcripts appear in `ocr_screening` with the corresponding proof digest. When Tesseract is unavailable or returns no text, review uses `text_only`. A manifest without a reader also allows automatic text-only review. Any supplied observation file remains subject to the normal checks. Explicit RapidOCR uses its configured weights.
+
+Automatic and explicit `--text-only` review check the locked wording, rejoined lines, protected phrases, proof bindings and pixel-audit coverage. Successful `semantic_and_pixel` review counts every active label and sets `all_verified` true. The separate `visual_verified` flag remains false. Full-page OCR cannot certify a glyph at a specific position or a clean erasure. A contract requiring `visual_verified: true` needs matching per-label observations. Terms locked as `not_in_figure: true` appear separately in the receipt and in requested exclusions. A later reader cannot use an absence claim to remove an active label.
+
+## Result fields and revisions
+
+`field_routes.json` can project a value such as `checks.0.observed_text` into a requested top-level field. Compute additional scientific fields in a separate JSON object and pass its path through `--finalize-values`. A station object with a required string ID must actually contain that string. A number or an empty placeholder cannot fill the same requirement.
+
+When `needs_agent_mapping` lists fields, reconcile them against source evidence and run publication again. Both `value` and `const` constrain an existing result, including a false visual flag. A literal boolean cannot substitute for a numeric count. The overlay cannot replace pipeline status, hashes, measured observations or the aliases of measured fields. A required artifact also needs a valid receipt independent of any field mapping. Advisory warnings do not enter uncertainty.
+
+For a repeat delivery, the pipeline compares earlier products with their accepted hashes and validates the proposed files separately. An invalid replacement preserves the previous accepted files. The failed receipt identifies retained artifacts so that old bytes cannot satisfy a new specification. Rebuild each dependent gate after changing upstream evidence. A source change calls for a fresh inventory.
