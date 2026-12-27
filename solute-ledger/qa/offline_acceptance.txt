@@ -1,0 +1,214 @@
+solute-ledger V2 · 本地离线验收记录
+Windows / Python 3.14.3 / UTF-8
+全部案例为本地合成数据。6 个故障探针已包含在 116 项单测中。
+原有 62 项 + Round-1 26 项 + V2 28 项（读取与恢复 9 项、科学核验 12 项、交付和消融 7 项）。
+
+$ python3 -B qa/stage_probes.py
+test_edited_work_product_is_blocked (test_reservoir.Reservoir.test_edited_work_product_is_blocked) ... ok
+test_input_addition_invalidates_delivery (test_reservoir.Reservoir.test_input_addition_invalidates_delivery) ... ok
+test_invalid_units_and_incomplete_keys (test_reservoir.Reservoir.test_invalid_units_and_incomplete_keys) ... ok
+test_no_conflict_averaging_or_arbitrary_survival (test_reservoir.Reservoir.test_no_conflict_averaging_or_arbitrary_survival) ... ok
+test_rebuilt_first_gate_invalidates_old_descendants (test_reservoir.Reservoir.test_rebuilt_first_gate_invalidates_old_descendants) ... ok
+test_recompute_catches_consistent_but_wrong_conversion (test_reservoir.Reservoir.test_recompute_catches_consistent_but_wrong_conversion) ... ok
+STAGE PROBES: 6/6 passed
+
+----------------------------------------------------------------------
+Ran 6 tests in 2.618s
+
+OK
+Exit code 0
+
+$ python3 -B walkthrough/verify_demo.py
+7 measurements, 4 kept, 1 repeat, 2 censored; 5 gates and independent replay verified.
+Exit code 0
+
+$ python3 -B -m unittest discover -s tests -v
+test_conflict_only_wide_table_has_traceable_retained_members (test_adversarial_audit.AdversarialAudit.test_conflict_only_wide_table_has_traceable_retained_members) ... ok
+test_custom_units_and_fahrenheit_offset_never_shift_uncertainty (test_adversarial_audit.AdversarialAudit.test_custom_units_and_fahrenheit_offset_never_shift_uncertainty) ... ok
+test_dimensionless_indicators_retain_qc_without_independent_unit (test_adversarial_audit.AdversarialAudit.test_dimensionless_indicators_retain_qc_without_independent_unit) ... ok
+test_eight_row_summary_preserves_row_grain_states_and_replay (test_adversarial_audit.AdversarialAudit.test_eight_row_summary_preserves_row_grain_states_and_replay) ... ok
+test_equivalent_comparison_glyphs_and_summary_contract_use_whole_rows (test_adversarial_audit.AdversarialAudit.test_equivalent_comparison_glyphs_and_summary_contract_use_whole_rows) ... ok
+test_formulas_with_cached_xlsx_values_are_rejected (test_adversarial_audit.AdversarialAudit.test_formulas_with_cached_xlsx_values_are_rejected) ... ok
+test_fullwidth_repair_chain_can_be_reversed_per_cell (test_adversarial_audit.AdversarialAudit.test_fullwidth_repair_chain_can_be_reversed_per_cell) ... ok
+test_inspection_previews_all_formats_and_explicit_redaction (test_adversarial_audit.AdversarialAudit.test_inspection_previews_all_formats_and_explicit_redaction) ... ok
+test_invalid_precision_and_conversion_rules_block_catalog (test_adversarial_audit.AdversarialAudit.test_invalid_precision_and_conversion_rules_block_catalog) ... ok
+test_long_exact_duplicates_and_censoring_are_permutation_invariant (test_adversarial_audit.AdversarialAudit.test_long_exact_duplicates_and_censoring_are_permutation_invariant) ... ok
+test_missing_key_keeps_cell_audit_and_original_conflict_warning (test_adversarial_audit.AdversarialAudit.test_missing_key_keeps_cell_audit_and_original_conflict_warning) ... ok
+test_negative_affine_reverses_bounds_and_preserves_spread_scale (test_adversarial_audit.AdversarialAudit.test_negative_affine_reverses_bounds_and_preserves_spread_scale) ... ok
+test_nonterminating_opt_in_and_qc_before_display_rounding (test_adversarial_audit.AdversarialAudit.test_nonterminating_opt_in_and_qc_before_display_rounding) ... ok
+test_resealed_display_recoverability_is_checked_independently (test_adversarial_audit.AdversarialAudit.test_resealed_display_recoverability_is_checked_independently) ... ok
+test_resealed_display_tie_cannot_justify_a_false_merge (test_adversarial_audit.AdversarialAudit.test_resealed_display_tie_cannot_justify_a_false_merge) ... ok
+test_resealed_metric_counts_are_rechecked_at_release (test_adversarial_audit.AdversarialAudit.test_resealed_metric_counts_are_rechecked_at_release) ... ok
+test_resealed_representative_cannot_cross_keys_or_override_priority (test_adversarial_audit.AdversarialAudit.test_resealed_representative_cannot_cross_keys_or_override_priority) ... ok
+test_resealed_wide_lineage_and_balanced_but_wrong_totals_are_blocked (test_adversarial_audit.AdversarialAudit.test_resealed_wide_lineage_and_balanced_but_wrong_totals_are_blocked) ... ok
+test_standard_unit_families_are_exact_and_dimensionally_separate (test_adversarial_audit.AdversarialAudit.test_standard_unit_families_are_exact_and_dimensionally_separate) ... ok
+test_unit_disagreements_preserve_both_sources_and_original_reading (test_adversarial_audit.AdversarialAudit.test_unit_disagreements_preserve_both_sources_and_original_reading) ... ok
+test_wide_annotations_cannot_shadow_context (test_adversarial_audit.AdversarialAudit.test_wide_annotations_cannot_shadow_context) ... ok
+test_wide_disagreement_in_one_cell_prevents_partial_merge (test_adversarial_audit.AdversarialAudit.test_wide_disagreement_in_one_cell_prevents_partial_merge) ... ok
+test_wide_exact_duplicates_and_censoring_are_permutation_invariant (test_adversarial_audit.AdversarialAudit.test_wide_exact_duplicates_and_censoring_are_permutation_invariant) ... ok
+test_xlsx_multiple_sheets_require_explicit_selection (test_adversarial_audit.AdversarialAudit.test_xlsx_multiple_sheets_require_explicit_selection) ... ok
+test_xlsx_rejects_unsafe_members_relationships_and_entities (test_adversarial_audit.AdversarialAudit.test_xlsx_rejects_unsafe_members_relationships_and_entities) ... ok
+test_xlsx_single_sheet_text_and_replay (test_adversarial_audit.AdversarialAudit.test_xlsx_single_sheet_text_and_replay) ... ok
+test_all_commands_offer_help_without_side_effects (test_fieldbook.FieldBook.test_all_commands_offer_help_without_side_effects) ... ok
+test_ambiguous_database_table_is_not_selected (test_fieldbook.FieldBook.test_ambiguous_database_table_is_not_selected) ... ok
+test_coexisting_censored_and_positive_values_are_not_resolved_by_order (test_fieldbook.FieldBook.test_coexisting_censored_and_positive_values_are_not_resolved_by_order) ... ok
+test_database_snapshot_attribution_and_no_sidecars (test_fieldbook.FieldBook.test_database_snapshot_attribution_and_no_sidecars) ... ok
+test_dictionary_and_key_are_mandatory (test_fieldbook.FieldBook.test_dictionary_and_key_are_mandatory) ... ok
+test_dictionary_csv_and_exact_fixed_units (test_fieldbook.FieldBook.test_dictionary_csv_and_exact_fixed_units) ... ok
+test_empty_repair_log_and_no_forced_character_change (test_fieldbook.FieldBook.test_empty_repair_log_and_no_forced_character_change) ... ok
+test_explicit_codec_must_agree_with_signature (test_fieldbook.FieldBook.test_explicit_codec_must_agree_with_signature) ... ok
+test_external_dictionary_and_dotted_contract_route (test_fieldbook.FieldBook.test_external_dictionary_and_dotted_contract_route) ... ok
+test_failed_nd_sentinel_invalid_and_outlier_never_displace_pass (test_fieldbook.FieldBook.test_failed_nd_sentinel_invalid_and_outlier_never_displace_pass) ... ok
+test_forbid_misclassifying_true_zero (test_fieldbook.FieldBook.test_forbid_misclassifying_true_zero) ... ok
+test_independent_no_imputation_check (test_fieldbook.FieldBook.test_independent_no_imputation_check) ... ok
+test_inspect_build_and_revise_lead_units_across_disjoint_locations (test_fieldbook.FieldBook.test_inspect_build_and_revise_lead_units_across_disjoint_locations) ... ok
+test_missing_numeric_key_does_not_create_a_sample (test_fieldbook.FieldBook.test_missing_numeric_key_does_not_create_a_sample) ... ok
+test_missing_promised_file_is_not_marked_complete (test_fieldbook.FieldBook.test_missing_promised_file_is_not_marked_complete) ... ok
+test_missing_required_field_is_explicit (test_fieldbook.FieldBook.test_missing_required_field_is_explicit) ... ok
+test_multiple_candidates_require_explicit_selection (test_fieldbook.FieldBook.test_multiple_candidates_require_explicit_selection) ... ok
+test_partial_result_survives_bad_parent_and_fresh_start (test_fieldbook.FieldBook.test_partial_result_survives_bad_parent_and_fresh_start) ... ok
+test_power_prefixes_are_case_sensitive_and_spread_is_scaled (test_fieldbook.FieldBook.test_power_prefixes_are_case_sensitive_and_spread_is_scaled) ... ok
+test_qc_dictionary_is_applied_before_deduplication (test_fieldbook.FieldBook.test_qc_dictionary_is_applied_before_deduplication) ... ok
+test_ragged_blank_and_replacement_character (test_fieldbook.FieldBook.test_ragged_blank_and_replacement_character) ... ok
+test_refuse_aliasing_headers (test_fieldbook.FieldBook.test_refuse_aliasing_headers) ... ok
+test_reject_output_escape (test_fieldbook.FieldBook.test_reject_output_escape) ... ok
+test_reordered_equivalent_rows_keep_the_same_original_value (test_fieldbook.FieldBook.test_reordered_equivalent_rows_keep_the_same_original_value) ... ok
+test_reordered_feeds_preserve_the_same_representative (test_fieldbook.FieldBook.test_reordered_feeds_preserve_the_same_representative) ... ok
+test_signed_intervals_and_offsets_have_no_fabricated_midpoint (test_fieldbook.FieldBook.test_signed_intervals_and_offsets_have_no_fabricated_midpoint) ... ok
+test_tampered_source_file_never_published (test_fieldbook.FieldBook.test_tampered_source_file_never_published) ... ok
+test_wide_table_is_audited_by_measurement (test_fieldbook.FieldBook.test_wide_table_is_audited_by_measurement) ... ok
+test_authoritative_source_precedes_complete_but_untrusted_record (test_limits.WetlandLimits.test_authoritative_source_precedes_complete_but_untrusted_record) ... ok
+test_cell_lineage_includes_actual_pre_repair_text (test_limits.WetlandLimits.test_cell_lineage_includes_actual_pre_repair_text) ... ok
+test_equal_authority_conflict_is_not_decided_by_order (test_limits.WetlandLimits.test_equal_authority_conflict_is_not_decided_by_order) ... ok
+test_five_states_and_bound_values_are_separate (test_limits.WetlandLimits.test_five_states_and_bound_values_are_separate) ... ok
+test_keep_all_keeps_both_valid_values_and_marks_both_as_contested (test_limits.WetlandLimits.test_keep_all_keeps_both_valid_values_and_marks_both_as_contested) ... ok
+test_most_complete_order_invariance_and_row_lineage (test_limits.WetlandLimits.test_most_complete_order_invariance_and_row_lineage) ... ok
+test_only_embedded_units_are_used_without_assuming_target_unit (test_limits.WetlandLimits.test_only_embedded_units_are_used_without_assuming_target_unit) ... ok
+test_outlier_and_ambiguous_date_are_nonblocking (test_limits.WetlandLimits.test_outlier_and_ambiguous_date_are_nonblocking) ... ok
+test_print_scientific_notation_and_area_reciprocal (test_limits.WetlandLimits.test_print_scientific_notation_and_area_reciprocal) ... ok
+test_resealed_false_bound_caught_by_independent_reconstruction (test_limits.WetlandLimits.test_resealed_false_bound_caught_by_independent_reconstruction) ... ok
+test_unknown_limit_never_turns_into_a_measurement (test_limits.WetlandLimits.test_unknown_limit_never_turns_into_a_measurement) ... ok
+test_whitelist_is_explicit_and_missing_required_file_is_still_checked (test_limits.WetlandLimits.test_whitelist_is_explicit_and_missing_required_file_is_still_checked) ... ok
+test_zero_protection_and_explicit_opt_out (test_limits.WetlandLimits.test_zero_protection_and_explicit_opt_out) ... ok
+test_zero_usable_records_remains_partial_with_reasons (test_limits.WetlandLimits.test_zero_usable_records_remains_partial_with_reasons) ... ok
+test_failed_replacement_preserves_previous_bytes_and_success_retires_old_files (test_receipt.OutputReceipt.test_failed_replacement_preserves_previous_bytes_and_success_retires_old_files) ... ok
+test_inspection_preserves_source_and_repeats_with_missing_plan (test_receipt.OutputReceipt.test_inspection_preserves_source_and_repeats_with_missing_plan) ... ok
+test_materials_and_case_support_utf16_and_utf8_bom (test_receipt.OutputReceipt.test_materials_and_case_support_utf16_and_utf8_bom) ... ok
+test_missing_empty_stale_and_changed_files_cannot_certify_delivery (test_receipt.OutputReceipt.test_missing_empty_stale_and_changed_files_cannot_certify_delivery) ... ok
+test_nested_file_contract_and_unsafe_paths (test_receipt.OutputReceipt.test_nested_file_contract_and_unsafe_paths) ... ok
+test_open_contract_requires_typed_nested_values_and_preserves_zero (test_receipt.OutputReceipt.test_open_contract_requires_typed_nested_values_and_preserves_zero) ... ok
+test_top_level_and_named_output_must_both_exist (test_receipt.OutputReceipt.test_top_level_and_named_output_must_both_exist) ... ok
+test_contract_and_early_checkpoint (test_reservoir.Reservoir.test_contract_and_early_checkpoint) ... ok
+test_edited_work_product_is_blocked (test_reservoir.Reservoir.test_edited_work_product_is_blocked) ... ok
+test_exact_unit_change_and_equivalent_retest (test_reservoir.Reservoir.test_exact_unit_change_and_equivalent_retest) ... ok
+test_input_addition_invalidates_delivery (test_reservoir.Reservoir.test_input_addition_invalidates_delivery) ... ok
+test_invalid_units_and_incomplete_keys (test_reservoir.Reservoir.test_invalid_units_and_incomplete_keys) ... ok
+test_moles_and_mass_require_dictionary_and_exact_decimal (test_reservoir.Reservoir.test_moles_and_mass_require_dictionary_and_exact_decimal) ... ok
+test_no_conflict_averaging_or_arbitrary_survival (test_reservoir.Reservoir.test_no_conflict_averaging_or_arbitrary_survival) ... ok
+test_published_counts_have_no_individual_inference (test_reservoir.Reservoir.test_published_counts_have_no_individual_inference) ... ok
+test_rebuilt_first_gate_invalidates_old_descendants (test_reservoir.Reservoir.test_rebuilt_first_gate_invalidates_old_descendants) ... ok
+test_recompute_catches_consistent_but_wrong_conversion (test_reservoir.Reservoir.test_recompute_catches_consistent_but_wrong_conversion) ... ok
+test_string_integrity_and_reversible_repairs (test_reservoir.Reservoir.test_string_integrity_and_reversible_repairs) ... ok
+test_temperature_uses_offset_only_on_center (test_reservoir.Reservoir.test_temperature_uses_offset_only_on_center) ... ok
+test_zero_missing_detection_and_sentinels (test_reservoir.Reservoir.test_zero_missing_detection_and_sentinels) ... ok
+test_mixed_grain_case_rechecks_each_set_of_pins (test_v2_delivery.DeliveryV2.test_mixed_grain_case_rechecks_each_set_of_pins) ... ok
+test_nested_replacement_registration_on_stage_five_and_replay (test_v2_delivery.DeliveryV2.test_nested_replacement_registration_on_stage_five_and_replay) ... ok
+test_paired_ablation_matches_the_published_results (test_v2_delivery.DeliveryV2.test_paired_ablation_matches_the_published_results) ... ok
+test_plan_supplement_allowed_files_and_no_unregistered_substitution (test_v2_delivery.DeliveryV2.test_plan_supplement_allowed_files_and_no_unregistered_substitution) ... ok
+test_unknown_fields_conflicting_aliases_and_bad_tolerance_types_fail_intake (test_v2_delivery.DeliveryV2.test_unknown_fields_conflicting_aliases_and_bad_tolerance_types_fail_intake) ... ok
+test_unregistered_files_stay_unverified_and_an_accepted_table_is_protected (test_v2_delivery.DeliveryV2.test_unregistered_files_stay_unverified_and_an_accepted_table_is_protected) ... ok
+test_unsafe_aliases_nonexistent_files_and_registration_collisions_are_refused (test_v2_delivery.DeliveryV2.test_unsafe_aliases_nonexistent_files_and_registration_collisions_are_refused) ... ok
+test_latin1_fallback_tracks_c1_bytes_without_fabricating_measurements (test_v2_resilience.Resilience.test_latin1_fallback_tracks_c1_bytes_without_fabricating_measurements) ... ok
+test_long_starter_infers_stat_key_and_preview_redaction (test_v2_resilience.Resilience.test_long_starter_infers_stat_key_and_preview_redaction) ... ok
+test_ragged_pad_logs_absent_cells_and_never_truncates_excess (test_v2_resilience.Resilience.test_ragged_pad_logs_absent_cells_and_never_truncates_excess) ... ok
+test_replacement_character_numeric_isolation_and_note_preservation (test_v2_resilience.Resilience.test_replacement_character_numeric_isolation_and_note_preservation) ... ok
+test_stage_four_reopens_source_after_skipped_table_is_rehashed (test_v2_resilience.Resilience.test_stage_four_reopens_source_after_skipped_table_is_rehashed) ... ok
+test_two_sheets_custom_paths_registered_extra_and_replay (test_v2_resilience.Resilience.test_two_sheets_custom_paths_registered_extra_and_replay) ... ok
+test_two_sqlite_tables_independent_metrics_and_orphan_keys (test_v2_resilience.Resilience.test_two_sqlite_tables_independent_metrics_and_orphan_keys) ... ok
+test_western_dirty_summary_starter_conservation_and_replay (test_v2_resilience.Resilience.test_western_dirty_summary_starter_conservation_and_replay) ... ok
+test_xlsx_preamble_gap_cached_and_uncached_formulas (test_v2_resilience.Resilience.test_xlsx_preamble_gap_cached_and_uncached_formulas) ... ok
+test_compact_annotations_follow_observed_states_and_avoid_existing_names (test_v2_science.ScienceV2.test_compact_annotations_follow_observed_states_and_avoid_existing_names) ... ok
+test_diagnostics_require_variation_and_at_least_five_observations (test_v2_science.ScienceV2.test_diagnostics_require_variation_and_at_least_five_observations) ... ok
+test_diagnostics_use_fractional_values_before_display_rounding (test_v2_science.ScienceV2.test_diagnostics_use_fractional_values_before_display_rounding) ... ok
+test_grouping_commas_are_numeric_only_and_decimal_commas_stay_invalid (test_v2_science.ScienceV2.test_grouping_commas_are_numeric_only_and_decimal_commas_stay_invalid) ... ok
+test_iqr_and_mad_exclude_physical_failures_limits_intervals_and_qc_blocks (test_v2_science.ScienceV2.test_iqr_and_mad_exclude_physical_failures_limits_intervals_and_qc_blocks) ... ok
+test_iso_dates_keep_timezone_ambiguity_and_the_original_repair_chain (test_v2_science.ScienceV2.test_iso_dates_keep_timezone_ambiguity_and_the_original_repair_chain) ... ok
+test_long_statistics_are_distinct_even_when_stat_is_not_an_explicit_key (test_v2_science.ScienceV2.test_long_statistics_are_distinct_even_when_stat_is_not_an_explicit_key) ... ok
+test_missing_nondetect_and_symbolic_limits_do_not_become_point_estimates (test_v2_science.ScienceV2.test_missing_nondetect_and_symbolic_limits_do_not_become_point_estimates) ... ok
+test_negative_custom_gain_scales_dispersion_and_preserves_bound_direction (test_v2_science.ScienceV2.test_negative_custom_gain_scales_dispersion_and_preserves_bound_direction) ... ok
+test_normalized_match_keeps_key_spelling_zeroes_and_reserved_names (test_v2_science.ScienceV2.test_normalized_match_keeps_key_spelling_zeroes_and_reserved_names) ... ok
+test_resealed_sd_key_flags_and_statistics_are_checked_before_release (test_v2_science.ScienceV2.test_resealed_sd_key_flags_and_statistics_are_checked_before_release) ... ok
+test_summary_sd_preserves_grain_and_never_gets_an_origin_shift (test_v2_science.ScienceV2.test_summary_sd_preserves_grain_and_never_gets_an_origin_shift) ... ok
+
+----------------------------------------------------------------------
+Ran 116 tests in 114.849s
+
+OK
+Exit code 0
+
+$ python3 -B tests/test_v2_delivery.py --ablation
+{
+  "strict": "partial",
+  "forced_utf8": "partial",
+  "repeated_off": "partial",
+  "raw": {
+    "raw_file_lines": 13,
+    "header_lines": 1,
+    "data_rows": 7,
+    "skipped_rows": 5
+  },
+  "codec": "cp1252",
+  "encoding_warnings": 1,
+  "repeated_headers": 1,
+  "sd": [
+    "275.15",
+    "2"
+  ],
+  "mean": [
+    "298.15",
+    "298.15"
+  ],
+  "dates": [
+    3,
+    1
+  ],
+  "merged": [
+    0,
+    2
+  ],
+  "cleaned": [
+    7,
+    5
+  ],
+  "formula": [
+    "partial",
+    "completed"
+  ],
+  "cached": "25.5",
+  "formula_warnings": 1,
+  "round": {
+    "naive_distinct": 1,
+    "v2_conflict_members": 2,
+    "display": [
+      "1.24",
+      "1.24"
+    ],
+    "exact": [
+      "1.241",
+      "1.244"
+    ]
+  },
+  "limit": {
+    "naive_distinct": 1,
+    "v2_conflict_members": 2,
+    "display": [
+      "",
+      ""
+    ],
+    "exact": [
+      "0.5",
+      "0.8"
+    ]
+  }
+}
+Exit code 0
