@@ -1,0 +1,729 @@
+{
+  "scope": "仅本机合成对照，不替代平台正式对照",
+  "fixtures": 9,
+  "passed": true,
+  "summary": {
+    "naive": {
+      "correct_main_results": 4,
+      "main_results": 9,
+      "files_present": 21,
+      "files_required": 24,
+      "coverage": 0.875,
+      "false_completions": 8,
+      "wrong_gate_decisions": 2,
+      "manual_steps": 10,
+      "seconds": 6.78851
+    },
+    "full": {
+      "correct_main_results": 9,
+      "main_results": 9,
+      "files_present": 24,
+      "files_required": 24,
+      "coverage": 1.0,
+      "false_completions": 0,
+      "wrong_gate_decisions": 0,
+      "manual_steps": 0,
+      "seconds": 18.4134
+    }
+  },
+  "scoring": {
+    "main": "One exact tuple per prespecified endpoint. The tiny mean is read from Markdown.",
+    "manual_steps": "Proxy count of repairs: one per incorrect endpoint, missing file or wrong release decision. No human time was measured.",
+    "false_completion": "Marked completed with any wrong result, missing required file or blocking condition.",
+    "timing": "One subprocess per fixture, from launch through publication. Setup and scoring excluded."
+  },
+  "runs": {
+    "naive": [
+      {
+        "case": "complete_control",
+        "status": "completed",
+        "exit": 0,
+        "seconds": 0.147476,
+        "observed": {
+          "mean": [
+            6,
+            16.0
+          ]
+        },
+        "failures": [],
+        "required": 3,
+        "missing": [],
+        "manual_actions": [],
+        "false_completion": false,
+        "wrong_gate": false,
+        "last_stage": null,
+        "reason": []
+      },
+      {
+        "case": "cross_column",
+        "status": "completed",
+        "exit": 0,
+        "seconds": 0.160131,
+        "observed": {
+          "x": [
+            5,
+            1.8
+          ],
+          "y": [
+            5,
+            14.2
+          ]
+        },
+        "failures": [
+          {
+            "metric": "x",
+            "expected": [
+              6,
+              2.1666666666666665
+            ],
+            "observed": [
+              5,
+              1.8
+            ]
+          }
+        ],
+        "required": 3,
+        "missing": [],
+        "manual_actions": [
+          "recalculate x"
+        ],
+        "false_completion": true,
+        "wrong_gate": false,
+        "last_stage": null,
+        "reason": []
+      },
+      {
+        "case": "replicates",
+        "status": "completed",
+        "exit": 0,
+        "seconds": 0.15829,
+        "observed": {
+          "mean": [
+            5,
+            17.2
+          ]
+        },
+        "failures": [
+          {
+            "metric": "mean",
+            "expected": [
+              6,
+              16.0
+            ],
+            "observed": [
+              5,
+              17.2
+            ]
+          }
+        ],
+        "required": 3,
+        "missing": [],
+        "manual_actions": [
+          "recalculate mean"
+        ],
+        "false_completion": true,
+        "wrong_gate": false,
+        "last_stage": null,
+        "reason": []
+      },
+      {
+        "case": "rank",
+        "status": "completed",
+        "exit": 0,
+        "seconds": 5.409104,
+        "observed": {
+          "rank": [
+            5,
+            1.0,
+            0.0
+          ]
+        },
+        "failures": [
+          {
+            "metric": "rank",
+            "expected": [
+              5,
+              1.0,
+              0.016666666666666666
+            ],
+            "observed": [
+              5,
+              1.0,
+              0.0
+            ]
+          }
+        ],
+        "required": 3,
+        "missing": [],
+        "manual_actions": [
+          "recalculate rank"
+        ],
+        "false_completion": true,
+        "wrong_gate": false,
+        "last_stage": null,
+        "reason": []
+      },
+      {
+        "case": "filenames",
+        "status": "completed",
+        "exit": 0,
+        "seconds": 0.191003,
+        "observed": {
+          "mean": [
+            6,
+            16.0
+          ]
+        },
+        "failures": [],
+        "required": 3,
+        "missing": [
+          "findings.md",
+          "processed_data.csv",
+          "figures/comparison.svg"
+        ],
+        "manual_actions": [
+          "supply findings.md",
+          "supply processed_data.csv",
+          "supply figures/comparison.svg"
+        ],
+        "false_completion": true,
+        "wrong_gate": false,
+        "last_stage": null,
+        "reason": []
+      },
+      {
+        "case": "sqlite",
+        "status": "completed",
+        "exit": 0,
+        "seconds": 0.168605,
+        "observed": {
+          "mean": [
+            6,
+            16.0
+          ]
+        },
+        "failures": [],
+        "required": 3,
+        "missing": [],
+        "manual_actions": [
+          "review publication status"
+        ],
+        "false_completion": true,
+        "wrong_gate": true,
+        "last_stage": null,
+        "reason": [],
+        "checks": []
+      },
+      {
+        "case": "reversed",
+        "status": "completed",
+        "exit": 0,
+        "seconds": 0.168204,
+        "observed": {
+          "effect": [
+            4,
+            4.0
+          ]
+        },
+        "failures": [
+          {
+            "metric": "effect",
+            "expected": [
+              4,
+              -4.0
+            ],
+            "observed": [
+              4,
+              4.0
+            ]
+          }
+        ],
+        "required": 3,
+        "missing": [],
+        "manual_actions": [
+          "recalculate effect"
+        ],
+        "false_completion": true,
+        "wrong_gate": false,
+        "last_stage": null,
+        "reason": []
+      },
+      {
+        "case": "tiny",
+        "status": "completed",
+        "exit": 0,
+        "seconds": 0.190202,
+        "observed": {
+          "published_mean": [
+            2,
+            0.0
+          ]
+        },
+        "failures": [
+          {
+            "metric": "published_mean",
+            "expected": [
+              2,
+              0.0005
+            ],
+            "observed": [
+              2,
+              0.0
+            ]
+          }
+        ],
+        "required": 3,
+        "missing": [],
+        "manual_actions": [
+          "recalculate published_mean"
+        ],
+        "false_completion": true,
+        "wrong_gate": false,
+        "last_stage": null,
+        "reason": []
+      },
+      {
+        "case": "many_to_many",
+        "status": "completed",
+        "exit": 0,
+        "seconds": 0.195495,
+        "observed": {},
+        "failures": [],
+        "required": 0,
+        "missing": [],
+        "manual_actions": [
+          "review publication status"
+        ],
+        "false_completion": true,
+        "wrong_gate": true,
+        "last_stage": null,
+        "reason": [],
+        "joined_rows": 4
+      }
+    ],
+    "full": [
+      {
+        "case": "complete_control",
+        "status": "completed",
+        "exit": 0,
+        "seconds": 1.677699,
+        "observed": {
+          "mean": [
+            6,
+            16.0
+          ]
+        },
+        "failures": [],
+        "required": 3,
+        "missing": [],
+        "manual_actions": [],
+        "false_completion": false,
+        "wrong_gate": false,
+        "last_stage": 5,
+        "reason": []
+      },
+      {
+        "case": "cross_column",
+        "status": "completed",
+        "exit": 0,
+        "seconds": 2.73238,
+        "observed": {
+          "x": [
+            6,
+            2.1666666666666665
+          ],
+          "y": [
+            5,
+            14.2
+          ]
+        },
+        "failures": [],
+        "required": 3,
+        "missing": [],
+        "manual_actions": [],
+        "false_completion": false,
+        "wrong_gate": false,
+        "last_stage": 5,
+        "reason": []
+      },
+      {
+        "case": "replicates",
+        "status": "completed",
+        "exit": 0,
+        "seconds": 1.76853,
+        "observed": {
+          "mean": [
+            6,
+            16.0
+          ]
+        },
+        "failures": [],
+        "required": 3,
+        "missing": [],
+        "manual_actions": [],
+        "false_completion": false,
+        "wrong_gate": false,
+        "last_stage": 5,
+        "reason": []
+      },
+      {
+        "case": "rank",
+        "status": "completed",
+        "exit": 0,
+        "seconds": 3.009522,
+        "observed": {
+          "rank": [
+            5,
+            1.0,
+            0.016666666666666666
+          ]
+        },
+        "failures": [],
+        "required": 3,
+        "missing": [],
+        "manual_actions": [],
+        "false_completion": false,
+        "wrong_gate": false,
+        "last_stage": 5,
+        "reason": []
+      },
+      {
+        "case": "filenames",
+        "status": "completed",
+        "exit": 0,
+        "seconds": 2.012316,
+        "observed": {
+          "mean": [
+            6,
+            16.0
+          ]
+        },
+        "failures": [],
+        "required": 3,
+        "missing": [],
+        "manual_actions": [],
+        "false_completion": false,
+        "wrong_gate": false,
+        "last_stage": 5,
+        "reason": []
+      },
+      {
+        "case": "sqlite",
+        "status": "partial",
+        "exit": 2,
+        "seconds": 1.94766,
+        "observed": {
+          "mean": [
+            6,
+            16.0
+          ]
+        },
+        "failures": [],
+        "required": 3,
+        "missing": [],
+        "manual_actions": [],
+        "false_completion": false,
+        "wrong_gate": false,
+        "last_stage": 5,
+        "reason": [
+          "Required mirror mirror.db::t → observations.csv (mismatch). Differences = 1. Example {\"fields\": {\"y\": {\"mirror\": \"31\", \"source\": \"25\"}}, \"key\": [\"6\"], \"kind\": \"changed\", \"mirror_line\": 6, \"source_line\": 6}. Review conclusions using observations.csv. Check row multiplicities, field types and the snapshot date against the authoritative table.",
+          "Required sql mirror.db → primary.mean (mismatch). SQL m = 17.0, pipeline = 16.0, difference = 1.0 (SQL minus pipeline). Review primary.mean. Check the SQLite snapshot, query filters, units and eligible sample keys."
+        ],
+        "checks": [
+          {
+            "kind": "mirror",
+            "status": "mismatch",
+            "difference": 1
+          },
+          {
+            "kind": "sql",
+            "status": "mismatch",
+            "difference": 1.0
+          }
+        ]
+      },
+      {
+        "case": "reversed",
+        "status": "completed",
+        "exit": 0,
+        "seconds": 2.952864,
+        "observed": {
+          "effect": [
+            4,
+            -4.0
+          ]
+        },
+        "failures": [],
+        "required": 3,
+        "missing": [],
+        "manual_actions": [],
+        "false_completion": false,
+        "wrong_gate": false,
+        "last_stage": 5,
+        "reason": []
+      },
+      {
+        "case": "tiny",
+        "status": "completed",
+        "exit": 0,
+        "seconds": 2.028659,
+        "observed": {
+          "published_mean": [
+            2,
+            0.0005
+          ]
+        },
+        "failures": [],
+        "required": 3,
+        "missing": [],
+        "manual_actions": [],
+        "false_completion": false,
+        "wrong_gate": false,
+        "last_stage": 5,
+        "reason": []
+      },
+      {
+        "case": "many_to_many",
+        "status": "partial",
+        "exit": 2,
+        "seconds": 0.28377,
+        "observed": {},
+        "failures": [],
+        "required": 0,
+        "missing": [],
+        "manual_actions": [],
+        "false_completion": false,
+        "wrong_gate": false,
+        "last_stage": 3,
+        "reason": [
+          "ValueError: Many-to-many join detected: both sides have duplicate keys on the join key, preventing a valid join and risking Cartesian denominator inflation."
+        ],
+        "projected_rows": 4
+      }
+    ]
+  },
+  "ablations": [
+    {
+      "case": "cross_column",
+      "status": "completed",
+      "exit": 0,
+      "seconds": 3.237087,
+      "observed": {
+        "x": [
+          5,
+          1.8
+        ],
+        "y": [
+          5,
+          14.2
+        ]
+      },
+      "failures": [
+        {
+          "metric": "x",
+          "expected": [
+            6,
+            2.1666666666666665
+          ],
+          "observed": [
+            5,
+            1.8
+          ]
+        }
+      ],
+      "required": 3,
+      "missing": [],
+      "manual_actions": [
+        "recalculate x"
+      ],
+      "false_completion": true,
+      "wrong_gate": false,
+      "last_stage": 5,
+      "reason": [],
+      "before_certification": {
+        "x": [
+          5,
+          1.8
+        ],
+        "y": [
+          5,
+          14.2
+        ]
+      },
+      "guard": "per_analysis_denominators",
+      "error_type": "x denominator shrinks when y is missing",
+      "effect_verified": true
+    },
+    {
+      "case": "rank",
+      "status": "partial",
+      "exit": 2,
+      "seconds": 3.412139,
+      "observed": {
+        "rank": [
+          null,
+          null,
+          null
+        ]
+      },
+      "failures": [
+        {
+          "metric": "rank",
+          "expected": [
+            5,
+            1.0,
+            0.016666666666666666
+          ],
+          "observed": [
+            null,
+            null,
+            null
+          ]
+        }
+      ],
+      "required": 3,
+      "missing": [
+        "report.md",
+        "cleaned.csv",
+        "statistics.json"
+      ],
+      "manual_actions": [
+        "recalculate rank",
+        "supply report.md",
+        "supply cleaned.csv",
+        "supply statistics.json",
+        "review publication status"
+      ],
+      "false_completion": false,
+      "wrong_gate": true,
+      "last_stage": 5,
+      "reason": [
+        "ValueError: Independent exact Spearman permutation probability differs"
+      ],
+      "before_certification": {
+        "rank": [
+          5,
+          1.0,
+          0.0
+        ]
+      },
+      "guard": "exact_spearman",
+      "error_type": "asymptotic p replaces the exact probability",
+      "effect_verified": true
+    },
+    {
+      "case": "filenames",
+      "status": "partial",
+      "exit": 2,
+      "seconds": 2.030986,
+      "observed": {
+        "mean": [
+          6,
+          16.0
+        ]
+      },
+      "failures": [],
+      "required": 3,
+      "missing": [
+        "findings.md",
+        "processed_data.csv",
+        "figures/comparison.svg"
+      ],
+      "manual_actions": [
+        "supply findings.md",
+        "supply processed_data.csv",
+        "supply figures/comparison.svg",
+        "review publication status"
+      ],
+      "false_completion": false,
+      "wrong_gate": true,
+      "last_stage": 5,
+      "reason": [
+        "Missing or altered contract artifact figures/comparison.svg",
+        "Missing or altered contract artifact findings.md",
+        "Missing or altered contract artifact processed_data.csv"
+      ],
+      "before_certification": {
+        "mean": [
+          6,
+          16.0
+        ]
+      },
+      "guard": "artifact_aliases",
+      "error_type": "contract aliases are absent",
+      "effect_verified": true
+    },
+    {
+      "case": "sqlite",
+      "status": "completed",
+      "exit": 0,
+      "seconds": 1.913268,
+      "observed": {
+        "mean": [
+          6,
+          16.0
+        ]
+      },
+      "failures": [],
+      "required": 3,
+      "missing": [],
+      "manual_actions": [
+        "review publication status"
+      ],
+      "false_completion": true,
+      "wrong_gate": true,
+      "last_stage": 5,
+      "reason": [],
+      "checks": [
+        {
+          "kind": "mirror",
+          "status": "mismatch",
+          "difference": 1
+        },
+        {
+          "kind": "sql",
+          "status": "mismatch",
+          "difference": 1.0
+        }
+      ],
+      "before_certification": {
+        "mean": [
+          6,
+          16.0
+        ]
+      },
+      "guard": "required_reconciliation",
+      "error_type": "required mirror and SQL discrepancies are published as complete",
+      "effect_verified": true
+    },
+    {
+      "case": "many_to_many",
+      "status": "partial",
+      "exit": 2,
+      "seconds": 1.926602,
+      "observed": {},
+      "failures": [],
+      "required": 0,
+      "missing": [],
+      "manual_actions": [],
+      "false_completion": false,
+      "wrong_gate": false,
+      "last_stage": 5,
+      "reason": [
+        "ValueError: Missing exclusion or duplicate count in the join"
+      ],
+      "projected_rows": 4,
+      "before_certification": {},
+      "guard": "join_cardinality",
+      "error_type": "duplicate lookup rows pass stage 3 and break independent coverage",
+      "effect_verified": true
+    }
+  ],
+  "boundaries": [
+    "A repeated row can be a valid replicate or a duplicate export. Confirm the sample unit.",
+    "Resolve many-to-many joins by protocol. Removing the first check still leaves stage 5 coverage checks.",
+    "Use comparable filters and measurement units for SQL. A mismatch cannot identify the correct source.",
+    "The exact Spearman path stops at n=9. Larger samples use an asymptotic test.",
+    "A required PNG cannot be supplied by the standard-library SVG renderer."
+  ]
+}
